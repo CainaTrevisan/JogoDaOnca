@@ -4,50 +4,65 @@ Vec2  :: [2]f32
 Rect  :: struct {pos, size: Vec2}
 Color :: [4]u8
 
-main :: proc() {
-
-    init_game()
-    defer close_game()
-
-    play_music(ui.assets.bgm)
-
-    for !window_should_close() {
-        update_configs()
-        if .Mute_BGM not_in ui.flags do update_music(ui.assets.bgm)
-
-        update()
-
-        begin_drawing()
-        defer end_drawing()
-
-        if .Render_Rules in ui.flags {
-            render_rules()
-        } else if .CPU in ui.flags {
-            render_cpu_options()
-        } else {
-            render_board()
-            render_pieces()
-        }
-        free_all(context.temp_allocator)
-    }
+@export start :: proc "contextless" () {
+	context = runtime.default_context()
+	main()
 }
 
-init_game :: proc() {
+when ODIN_ARCH != .wasm32 {
+	main :: proc() {
+		game_init()
+		for !window_should_close() {
+			game_next_frame()
+		}
+		game_close()
+	}
+} else {
+	main :: proc() {}
+}
+
+@export game_next_frame :: proc "contextless" () {
+	context = runtime.default_context()
+    if read_configs() do apply_configs()
+    if .Mute_BGM not_in ui.flags do update_music(ui.assets.bgm)
+
+    update()
+
+    begin_drawing()
+    defer end_drawing()
+
+    if .Render_Rules in ui.flags {
+        render_rules()
+    } else if .CPU in ui.flags {
+        render_cpu_options()
+    } else {
+        render_board()
+        render_pieces()
+    }
+    free_all(context.temp_allocator)
+}
+
+@export game_init :: proc "contextless" () {
+	context = runtime.default_context()
     build_topology()
     build_vert_grid()
-
     init_configs()
+    read_configs()
 
     ui.screen = { config.screen_width, config.screen_height }
-
     init_window(i32(ui.screen.x), i32(ui.screen.y), "Adugo")
 
     init_audio()
     init_assets()
+    apply_configs()
+
+    play_music(ui.assets.bgm)
+
     append(&history, game)
 }
 
-close_game :: proc() {
+@export game_close :: proc "contextless" () {
+	context = runtime.default_context()
     unload_sound(ui.assets.sfx_move)
     unload_sound(ui.assets.sfx_capture)
     unload_music(ui.assets.bgm)
@@ -479,7 +494,7 @@ render_button :: proc(id: UI_Kind, label: cstring) {
     render_highlight_around_rect({button.pos, button.size}, config.line_size, config.fg_color)
 
     font_size: f32 = ui.unit * config.button_font_size
-    text_size := measure_text(ui.assets.font, label, font_size)
+    text_size := measure_text(label, font_size, ui.assets.font)
     w := button.pos.x + button.size.x * 0.5 - text_size.x * 0.5
     h := button.pos.y + button.size.y * 0.5 - font_size   * 0.5
     draw_text(label, Vec2{w, h}, font_size, color2, ui.assets.font);
@@ -665,7 +680,7 @@ render_rules :: proc() {
         case 1:
             color := config.jaguar_color
             padding := 0.2 * ui.unit
-            mesg_size := measure_text(ui.assets.font, "um com a Onça:", font_size)
+            mesg_size := measure_text("um com a Onça:", font_size, ui.assets.font)
             pos := Vec2 {
                 w + mesg_size.x + ui.jaguar_size + padding,
                 h + mesg_size.y + ui.jaguar_size * 0.5
@@ -681,12 +696,12 @@ render_rules :: proc() {
         case 3:
             color    := config.dog_color
             padding := 0.15 * ui.unit
-            mesg_size := measure_text(ui.assets.font, "o outro com os Cachorros", font_size)
+            mesg_size := measure_text("o outro com os Cachorros", font_size, ui.assets.font)
             pos := Vec2 {
                 w + mesg_size.x + ui.dog_size + padding,
                 h + mesg_size.y,
             }
-            draw_rect(pos, ui.dog_size, color)
+            draw_rect(pos, {ui.dog_size, ui.dog_size}, color)
             render_highlight_around_rect({{pos.x,pos.y},{ui.dog_size,ui.dog_size}}, config.line_size, config.turn_color)
         }
         // @FIXME: this draw_text used to have a padding of 1
@@ -715,8 +730,8 @@ render_status :: proc () {
 
     pos := ui.elem[.Turn_Mesg].pos
     font_size := ui.unit * config.status_font_size
-    mesg1_size := measure_text(ui.assets.font, mesg1, font_size)
-    mesg2_size := measure_text(ui.assets.font, mesg2, font_size)
+    mesg1_size := measure_text(mesg1, font_size, ui.assets.font)
+    mesg2_size := measure_text(mesg2, font_size, ui.assets.font)
     pos.x -= (mesg1_size.x + mesg2_size.x) * 0.5
     draw_text(mesg1, pos, font_size, color, ui.assets.font)
     draw_text(mesg2, pos + {mesg1_size.x, 0}, font_size, color2, ui.assets.font)
@@ -980,10 +995,10 @@ Assets :: struct {
     font:        Font,
 }
 
-move_bytes    :: #load("move.wav")
-capture_bytes :: #load("capture.wav")
-bgm_bytes     :: #load("bgm.wav")
-font_bytes    :: #load("Black Animal.ttf")
+move_bytes    :: #load("../assets/move.wav")
+capture_bytes :: #load("../assets/capture.wav")
+bgm_bytes     :: #load("../assets/bgm.wav")
+font_bytes    :: #load("../assets/Black Animal.ttf")
 
 init_assets :: proc() {
     // SFX
@@ -1001,7 +1016,7 @@ init_assets :: proc() {
 // ----------------------------------------------------------------------------
 // Config System
 // ----------------------------------------------------------------------------
-CONFIG_PATH :: "adugo.cfg"
+CONFIG_PATH :: "../bin/adugo.cfg"
 
 config: Config
 Config :: struct {
@@ -1049,14 +1064,12 @@ Config :: struct {
     dogs_nearby_weight:        f32 `default:"6.0"`,
 }
 
-// @Refactor: init_configs and set_configs are not needed on wasm
 init_configs :: proc() {
     for field in reflect.struct_fields_zipped(Config) {
         if v, ok := reflect.struct_tag_lookup(field.tag, "default"); ok {
             set_config(field.name, v)
         }
     }
-    update_configs()
 }
 
 set_config :: proc(name, value: string) {
@@ -1091,6 +1104,19 @@ set_config :: proc(name, value: string) {
     case:
         unreachable()
     }
+}
+
+apply_configs :: proc() {
+    ui.value[.BGM_Slider] = config.bgm_volume * 0.01
+    ui.value[.SFX_Slider] = config.sfx_volume * 0.01
+    ui.value[.AI_Slider]  = clamp(f32(config.ai_sleep) / 2000, 0, 1)
+    ui.depth = cast(i8) clamp(config.minimax_depth, 0, CPU_MAX_DEPTH)
+
+    set_music_volume(ui.value[.BGM_Slider], ui.assets.bgm)
+    set_sound_volume(ui.value[.SFX_Slider], ui.assets.sfx_move)
+    set_sound_volume(ui.value[.SFX_Slider], ui.assets.sfx_capture)
+
+    players = {config.jaguar_player, config.dog_player}
 }
 
 // ----------------------------------------------------------------------------
@@ -1146,15 +1172,14 @@ get_color :: proc(c: u32) -> Color {
 // Dependencies
 // ----------------------------------------------------------------------------
 import "core:fmt"
-import "core:strings"
-import "core:strconv"
-import "core:reflect"
-import "core:os"
 import "core:time"
 import "core:math"
 import "core:slice"
 import "core:thread"
+import "base:runtime"
 import "core:math/rand"
+import "core:strconv"
+import "core:reflect"
 
 // ----------------------------------------------------------------------------
 // @TODO
@@ -1167,6 +1192,7 @@ import "core:math/rand"
 [ ] after computer move dragged human piece should not be dropped
 
 @FEATURES
+[ ] At game over blue possible moves should be visible
 [ ] Initial screen with player selection
 [ ] Implement images for the rules
 [ ] Animations that draw attention for game turn
@@ -1176,7 +1202,7 @@ import "core:math/rand"
 [ ] implement networking
 
 @BUGS:
-[ ] Defaults not working with empty config file (on windows)
+[ ] @TEST: Defaults not working with empty config file (on windows)
 [ ]
 
 @REFACTOR:

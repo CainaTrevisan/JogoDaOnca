@@ -58,7 +58,7 @@ unload_font :: proc(f: Font) { rl.UnloadFont(f) }
 draw_text :: proc(text: cstring, pos: [2]f32, size: f32, c: [4]u8, f: Font) {
 	rl.DrawTextEx(f, text, pos, size, 0, transmute(rl.Color)c)
 }
-measure_text :: proc(f: Font, text: cstring, size: f32) -> [2]f32 {
+measure_text :: proc(text: cstring, size: f32, f: Font) -> [2]f32 {
 	return rl.MeasureTextEx(f, text, size, 0)
 }
 
@@ -91,58 +91,42 @@ mouse_up       :: proc() -> bool   { return rl.IsMouseButtonUp(.LEFT) }
 mouse_pressed  :: proc() -> bool   { return rl.IsMouseButtonPressed(.LEFT) }
 mute_pressed   :: proc() -> bool   { return rl.IsKeyPressed(.M) }
 
-update_configs :: proc() {
+read_configs :: proc() -> (changed: bool) {
     @static frame: int
     frame += 1
-    if frame % 15 != 1 do return
+    if frame % 15 != 1 do return false
 
     stats, err := os.stat(CONFIG_PATH, context.temp_allocator)
-    if err != nil {
-        fmt.printf("File Error: %q: %v\n", CONFIG_PATH, err)
-        return
-    }
+    if err != nil do return false
 
     @static last_modification: time.Time
-    if stats.modification_time != last_modification {
-        last_modification = stats.modification_time
+    if stats.modification_time == last_modification do return false
+    last_modification = stats.modification_time
 
-        buf, err := os.read_entire_file_from_path(CONFIG_PATH, context.temp_allocator)
-        if err != nil {
-            fmt.printf("File Error: %q: %v\n", CONFIG_PATH, err)
-            return
-        }
-
-        text := string(buf)
-
-        for line in strings.split_lines_iterator(&text) {
-            without_comment := strings.truncate_to_rune(line, '#')
-            fields := strings.fields(without_comment, context.temp_allocator)
-            if len(fields) == 0 do continue
-            if len(fields) != 2 {
-                fmt.printf("Config Error: Configs should have 2 values separated by spaces: a name and a number.\n")
-                fmt.printf("              Found %v: ", len(fields))
-                for field in fields do fmt.printf("%v ", field)
-                fmt.println()
-                continue
-            }
-
-            key, value := fields[0], fields[1]
-            set_config(key, value)
-        }
-
-        ui.value[.BGM_Slider] = config.bgm_volume * 0.01
-        ui.value[.SFX_Slider] = config.sfx_volume * 0.01
-        ui.value[.AI_Slider]  = clamp(f32(config.ai_sleep) / 2000, 0.0, 1.0)
-        ui.depth = cast(i8) clamp(config.minimax_depth, 0, CPU_MAX_DEPTH)
-
-        rl.SetMusicVolume(ui.assets.bgm,         clamp(ui.value[.BGM_Slider], 0.0, 1.0))
-        rl.SetSoundVolume(ui.assets.sfx_capture, clamp(ui.value[.SFX_Slider], 0.0, 1.0))
-        rl.SetSoundVolume(ui.assets.sfx_move,    clamp(ui.value[.SFX_Slider], 0.0, 1.0))
-
-        players[0] = config.jaguar_player
-        players[1] = config.dog_player
-
-        fmt.printf("INFO: Configs updated from %q\n", CONFIG_PATH)
+    buf, rerr := os.read_entire_file_from_path(CONFIG_PATH, context.temp_allocator)
+    if rerr != nil {
+        fmt.printf("File Error: %q: %v\n", CONFIG_PATH, rerr)
+        return false
     }
-}
 
+    text := string(buf)
+
+    for line in strings.split_lines_iterator(&text) {
+        without_comment := strings.truncate_to_rune(line, '#')
+        fields := strings.fields(without_comment, context.temp_allocator)
+        if len(fields) == 0 do continue
+        if len(fields) != 2 {
+            fmt.printf("Config Error: Configs should have 2 values separated by spaces: a name and a number.\n")
+            fmt.printf("              Found %v: ", len(fields))
+            for field in fields do fmt.printf("%v ", field)
+            fmt.println()
+            continue
+        }
+
+        key, value := fields[0], fields[1]
+        set_config(key, value)
+    }
+
+    fmt.printf("INFO: Configs updated from %q\n", CONFIG_PATH)
+    return true
+}
