@@ -1,20 +1,24 @@
-package onca
+package adugo
+
+Vec2  :: [2]f32
+Rect  :: struct {pos, size: Vec2}
+Color :: [4]u8
 
 main :: proc() {
 
     init_game()
     defer close_game()
 
-    rl.PlayMusicStream(ui.assets.bgm)
+    play_music(ui.assets.bgm)
 
-    for !rl.WindowShouldClose() {
+    for !window_should_close() {
         update_configs()
-        if .Mute_BGM not_in ui.flags do rl.UpdateMusicStream(ui.assets.bgm)
+        if .Mute_BGM not_in ui.flags do update_music(ui.assets.bgm)
 
         update()
 
-        rl.BeginDrawing()
-        defer rl.EndDrawing()
+        begin_drawing()
+        defer end_drawing()
 
         if .Render_Rules in ui.flags {
             render_rules()
@@ -36,27 +40,25 @@ init_game :: proc() {
 
     ui.screen = { config.screen_width, config.screen_height }
 
-    rl.SetTargetFPS(60)
-    rl.SetConfigFlags({.WINDOW_RESIZABLE, .MSAA_4X_HINT});
-    rl.InitWindow(cast(i32) ui.screen.x, cast(i32) ui.screen.y, "Onça")
+    init_window(i32(ui.screen.x), i32(ui.screen.y), "Adugo")
 
-    rl.InitAudioDevice()
+    init_audio()
     init_assets()
     append(&history, game)
 }
 
 close_game :: proc() {
-    rl.UnloadSound(ui.assets.sfx_move)
-    rl.UnloadSound(ui.assets.sfx_capture)
-    rl.UnloadMusicStream(ui.assets.bgm)
-    rl.UnloadFont(ui.assets.font)
+    unload_sound(ui.assets.sfx_move)
+    unload_sound(ui.assets.sfx_capture)
+    unload_music(ui.assets.bgm)
+    unload_font(ui.assets.font)
 
-    rl.CloseWindow()
-    rl.CloseAudioDevice()
+    close_window()
+    close_audio()
 }
 
 // INPUT
-mouse: rl.Vector2
+mouse: Vec2
 drag_from        := -1
 last_jaguar_move := [2]int{-1, -1}
 last_dog_move    := [2]int{-1, -1}
@@ -66,9 +68,9 @@ update :: proc() {
     layout_ui()
     update_vertices()
 
-    mouse = rl.GetMousePosition()
+    mouse = mouse_position()
     ui.hot = .Screen
-    if rl.IsMouseButtonUp(.LEFT) do ui.active = .Screen
+    if mouse_up() do ui.active = .Screen
 
     in_rules := .Render_Rules in ui.flags
     in_cpu   := .CPU in ui.flags
@@ -76,10 +78,9 @@ update :: proc() {
 
     widget :: proc(id: UI_Kind, enabled: bool) -> (hit: bool) {
         e := ui.elem[id]
-        rect := rect_from_ui_elem(id)
-        if enabled && rl.CheckCollisionPointRec(mouse, rect_from_ui_elem(id)) {
+        if enabled && collision_point_rect(mouse, e.pos, e.size) {
             ui.hot = id
-            if rl.IsMouseButtonPressed(.LEFT) {
+            if mouse_pressed() {
                 ui.active = id
                 hit = !e.slider
             }
@@ -103,12 +104,12 @@ update :: proc() {
     if widget(.Minus_Button,   in_cpu)    do ui.depth = clamp(ui.depth - 1, 0, CPU_MAX_DEPTH)
 
     if widget(.BGM_Slider, in_cpu) {
-        rl.SetMusicVolume(ui.assets.bgm, ui.value[.BGM_Slider])
+        set_music_volume(ui.value[.BGM_Slider], ui.assets.bgm)
     }
 
     if widget(.SFX_Slider, in_cpu) {
-        rl.SetSoundVolume(ui.assets.sfx_capture, ui.value[.SFX_Slider])
-        rl.SetSoundVolume(ui.assets.sfx_move, ui.value[.SFX_Slider])
+        set_sound_volume(ui.value[.SFX_Slider], ui.assets.sfx_capture)
+        set_sound_volume(ui.value[.SFX_Slider], ui.assets.sfx_move)
     }
 
     widget(.AI_Slider, in_cpu)
@@ -123,17 +124,19 @@ update :: proc() {
         append(&history, game)
     }
 
-    if rl.IsKeyPressed(.M) {
+    if mute_pressed() {
         ui.flags ~= {.Mute_BGM}
     }
 
     multiplier := config.collision_multiplier
-    if in_board && drag_from < 0 && rl.IsMouseButtonPressed(.LEFT) {
+    if in_board && drag_from < 0 && mouse_pressed() {
         for piece, idx in game.board {
             hit := false
             switch piece {
-            case .Jaguar: hit = rl.CheckCollisionPointCircle(mouse, vertices[idx], ui.jaguar_size * multiplier)
-            case .Dog:    hit = rl.CheckCollisionPointRec(mouse, center_rect(vertices[idx], ui.dog_size * multiplier * 2))
+            case .Jaguar: hit = collision_point_circle(mouse, vertices[idx], ui.jaguar_size * multiplier)
+            case .Dog:
+                size := ui.dog_size * multiplier * 2
+                hit = collision_point_rect(mouse, center_rect_pos(vertices[idx], size), size)
             case .None:
             }
             if hit { drag_from = idx; break }
@@ -142,7 +145,7 @@ update :: proc() {
 
     if players[0 if game.turn == .Jaguar else 1] == .Human {
 
-        if rl.IsMouseButtonUp(.LEFT) {
+        if mouse_up() {
             if drag_from >= 0 {
                 piece := game.board[drag_from]
                 collision_size := ui.vertex_size * multiplier * 2
@@ -152,9 +155,10 @@ update :: proc() {
 
                     hit: bool
                     if piece == .Jaguar {
-                        hit = rl.CheckCollisionCircles(mouse, ui.jaguar_size, vertices[m.to], collision_size)
+                        hit = collision_circles(mouse, ui.jaguar_size, vertices[m.to], collision_size)
                     } else {
-                       hit = rl.CheckCollisionCircleRec(vertices[m.to], collision_size, center_rect(mouse, ui.dog_size))
+                        pos := center_rect_pos(mouse, ui.dog_size)
+                        hit = collision_rect_circle(pos, {ui.dog_size, ui.dog_size}, vertices[m.to], collision_size)
                     }
 
                     if !hit do continue
@@ -165,7 +169,7 @@ update :: proc() {
             drag_from = -1
         }
     } else {
-        if rl.IsMouseButtonUp(.LEFT) do drag_from = -1
+        if mouse_up() do drag_from = -1
         if game.score == 5 || dogs_won(game) do return
 
         if ai_job.thread == nil {
@@ -210,7 +214,7 @@ update :: proc() {
         if m.over >= 0 do clear(&history)
         append(&history, ng)
 
-        rl.PlaySound(ui.assets.sfx_capture if m.over >= 0 else ui.assets.sfx_move)
+        play_sound(ui.assets.sfx_capture if m.over >= 0 else ui.assets.sfx_move)
         return ng
     }
 }
@@ -219,8 +223,12 @@ dogs_won :: proc(g: Game) -> bool {
     return g.turn == .Jaguar && len(legal_moves(g)) == 0 && g.score < 5
 }
 
-center_rect :: proc(pos: rl.Vector2, size: f32) -> rl.Rectangle {
-    return {pos.x - size/2, pos.y - size/2, size, size}
+center_rect :: proc(pos: Vec2, size: f32) -> Rect {
+    return {{pos.x - size/2, pos.y - size/2}, {size, size}}
+}
+
+center_rect_pos :: proc(pos: Vec2, size: f32) -> Vec2 {
+    return {pos.x - size/2, pos.y - size/2}
 }
 
 // ----------------------------------------------------------------------------
@@ -317,9 +325,9 @@ update_vertices :: proc() {
     for row, idx in vert_grid do vertices[idx] = pos + row * ui.unit
 }
 
-rect_from_ui_elem :: proc(kind: UI_Kind) -> rl.Rectangle {
+rect_from_ui_elem :: proc(kind: UI_Kind) -> Rect {
     e := ui.elem[kind]
-    return rl.Rectangle{e.pos.x, e.pos.y, e.size.x, e.size.y}
+    return Rect{{e.pos.x, e.pos.y}, {e.size.x, e.size.y}}
 }
 
 legal_moves :: proc(g: Game, exclude_captures := false) -> (moves: Moves){
@@ -383,45 +391,46 @@ render_board :: proc() {
     u := ui.unit
 
     // Background
-    rl.ClearBackground(config.bg_color)
+    clear_background(config.bg_color)
 
     // Board Square
-    rl.DrawRectangleRec(rect_from_ui_elem(.Square), config.fg_color)
+    board_square := ui.elem[.Square]
+    draw_rect(board_square.pos, board_square.size, config.fg_color)
 
     // Board Triangle
     t  := ui.elem[.Triangle]
-    v1 := rl.Vector2{t.pos.x + t.size.x * 0.5, t.pos.y}
-    v2 := rl.Vector2{t.pos.x, t.pos.y + t.size.y}
+    v1 := Vec2{t.pos.x + t.size.x * 0.5, t.pos.y}
+    v2 := Vec2{t.pos.x, t.pos.y + t.size.y}
     v3 := t.pos + t.size
-    rl.DrawTriangle(v1, v2, v3, config.fg_color)
+    draw_triangle(v1, v2, v3, config.fg_color)
 
     // Lines
     for i in 1 ..= 3 {
-        rl.DrawLineEx(vertices[i],   vertices[20+i],  config.line_size, config.bg_color)
-        rl.DrawLineEx(vertices[5*i], vertices[5*i+4], config.line_size, config.bg_color)
+        draw_line(vertices[i],   vertices[20+i],  config.line_size, config.bg_color)
+        draw_line(vertices[5*i], vertices[5*i+4], config.line_size, config.bg_color)
     }
 
     // Diagonal Lines
     for v in ([?]int{6, 8, 16, 18}) {
         pos := vertices[v]
-        start := pos - rl.Vector2{u, u}
-        end   := pos + rl.Vector2{u, u}
-        rl.DrawLineEx(start, end, config.line_size, config.bg_color)
+        start := pos - Vec2{u, u}
+        end   := pos + Vec2{u, u}
+        draw_line(start, end, config.line_size, config.bg_color)
 
-        start += rl.Vector2{2*u,0}
-        end   -= rl.Vector2{2*u,0}
-        rl.DrawLineEx(start, end, config.line_size, config.bg_color)
+        start += Vec2{2*u,0}
+        end   -= Vec2{2*u,0}
+        draw_line(start, end, config.line_size, config.bg_color)
     }
 
     // Triangle Lines
-    rl.DrawLineEx(vertices[22], vertices[29], config.line_size, config.bg_color)
-    rl.DrawLineEx(vertices[25], vertices[27], config.line_size, config.bg_color)
+    draw_line(vertices[22], vertices[29], config.line_size, config.bg_color)
+    draw_line(vertices[25], vertices[27], config.line_size, config.bg_color)
 
     // Score
     color := config.score_color
     score_text := cstring(raw_data([]u8{game.score + '0', 0}))
     font_size := ui.unit * config.score_size
-    rl.DrawTextEx(ui.assets.font, score_text, ui.elem[.Score].pos, font_size, 0, color);
+    draw_text(score_text, ui.elem[.Score].pos, font_size, color, ui.assets.font);
 
     // Render Last Move
     render_last_move()
@@ -446,7 +455,7 @@ render_board :: proc() {
 
         if idx in highlighted do color = config.highlight_color
 
-        rl.DrawCircleV(v, ui.vertex_size, color)
+        draw_circle(v, ui.vertex_size, color)
         render_highlight_around_circle(
             v,
             ui.vertex_size,
@@ -462,63 +471,64 @@ render_board :: proc() {
 }
 
 render_button :: proc(id: UI_Kind, label: cstring) {
-    rect   := rect_from_ui_elem(id)
+    button := ui.elem[id]
     color1 := config.button_fg_color
     color2 := config.button_bg_color
     if ui.hot == id do color1, color2 = color2, color1
-    rl.DrawRectangleRec(rect, color1)
-    render_highlight_around_rect(rect, config.line_size, config.fg_color)
+    draw_rect(button.pos, button.size, color1)
+    render_highlight_around_rect({button.pos, button.size}, config.line_size, config.fg_color)
 
     font_size: f32 = ui.unit * config.button_font_size
-    text_size := rl.MeasureTextEx(ui.assets.font, label, font_size, 0)
-    w := rect.x + rect.width  * 0.5 - text_size.x * 0.5
-    h := rect.y + rect.height * 0.5 - font_size   * 0.5
-    rl.DrawTextEx(ui.assets.font, label, rl.Vector2{w, h}, font_size, 0, color2);
+    text_size := measure_text(ui.assets.font, label, font_size)
+    w := button.pos.x + button.size.x * 0.5 - text_size.x * 0.5
+    h := button.pos.y + button.size.y * 0.5 - font_size   * 0.5
+    draw_text(label, Vec2{w, h}, font_size, color2, ui.assets.font);
 }
 
 render_slider :: proc(id: UI_Kind) {
-    before := rect_from_ui_elem(id)
+    before := ui.elem[id]
     after := before
-    before.width *= ui.value[id]
-    after.width *= 1 - ui.value[id]
-    after.x += before.width
-    rl.DrawRectangleRec(before, config.fg_color)
-    rl.DrawRectangleRec(after,  config.rules_color)
+    before.size.x *= ui.value[id]
+    after.size.x *= 1 - ui.value[id]
+    after.pos.x += before.size.x
+    draw_rect(before.pos, before.size, config.fg_color)
+    draw_rect(after.pos,  after.size,  config.rules_color)
     size := ui.vertex_size * (2.2 if ui.hot == id || ui.active == id else 1.7)
-    rl.DrawCircleV({after.x, after.y + after.height * 0.5}, size, config.fg_color)
+    draw_circle({after.pos.x, after.pos.y + after.size.y * 0.5}, size, config.fg_color)
 }
 
 render_label :: proc(id: UI_Kind, text: cstring, padding := f32(0.2)) {
     e    := ui.elem[id]
     size := ui.unit * config.rules_font_size
-    pos  := rl.Vector2{e.pos.x + e.size.x + ui.unit*padding, e.pos.y + e.size.y*0.5 - size*0.5}
-    rl.DrawTextEx(ui.assets.font, text, pos, size, 1, config.rules_color)
+    pos  := Vec2{e.pos.x + e.size.x + ui.unit*padding, e.pos.y + e.size.y*0.5 - size*0.5}
+    // @FIXME: draw_text used to have a padding of 1
+    draw_text(text, pos, size, config.rules_color, ui.assets.font)
 }
 
-render_highlight_around_rect :: proc(rect: rl.Rectangle, thickness: f32, color: rl.Color) {
+render_highlight_around_rect :: proc(rect: Rect, thickness: f32, color: Color) {
     rect := rect
-    rect.x -= thickness
-    rect.y -= thickness
-    rect.width += thickness * 2
-    rect.height += thickness * 2
-    rl.DrawRectangleLinesEx(rect, thickness, color)
+    rect.pos.x -= thickness
+    rect.pos.y -= thickness
+    rect.size.x += thickness * 2
+    rect.size.y += thickness * 2
+    draw_rect_lines(rect.pos, rect.size, thickness, color)
 }
 
-render_highlight_around_circle :: proc (center: rl.Vector2, size: f32, thickness: f32, color: rl.Color) {
-    rl.DrawRing(center, size, size + thickness, 0, 360, 0, color)
+render_highlight_around_circle :: proc (center: Vec2, size: f32, thickness: f32, color: Color) {
+    draw_ring(center, size, size + thickness, color)
 }
 
 render_pieces :: proc() {
     for piece, idx in game.board {
         if piece == .None do continue
-        hl_color := rl.Color{0,0,0,255}
+        hl_color := Color{0,0,0,255}
         if piece == .Dog {
             rect  := center_rect(vertices[idx], ui.dog_size)
             color := config.dog_color
             if idx == drag_from {
-                color = rl.ColorLerp(color, config.dim_color, 0.01 * config.dim_value)
+                color = color_lerp(color, config.dim_color, 0.01 * config.dim_value)
             }
-            rl.DrawRectangleRec(rect, color)
+            draw_rect(rect.pos, rect.size, color)
             if game.turn == .Dog {
                 hl_color = config.turn_color
             }
@@ -527,9 +537,9 @@ render_pieces :: proc() {
         } else if piece == .Jaguar {
             color := config.jaguar_color
             if idx == drag_from {
-                color = rl.ColorLerp(color, config.dim_color, 0.01 * config.dim_value)
+                color = color_lerp(color, config.dim_color, 0.01 * config.dim_value)
             }
-            rl.DrawCircleV(vertices[idx], ui.jaguar_size, color)
+            draw_circle(vertices[idx], ui.jaguar_size, color)
             if game.turn == .Jaguar {
                 hl_color = config.turn_color
             }
@@ -546,11 +556,11 @@ render_pieces :: proc() {
 
     if game.board[drag_from] == .Dog {
         rect := center_rect(mouse, ui.dog_size)
-        rl.DrawRectangleRec(rect, config.dog_color)
+        draw_rect({rect.pos.x, rect.pos.y}, {rect.size.x, rect.size.y}, config.dog_color)
         render_highlight_around_rect(rect, config.line_size, config.highlight_color)
 
     } else if game.board[drag_from] == .Jaguar {
-        rl.DrawCircleV(mouse, ui.jaguar_size, config.jaguar_color)
+        draw_circle(mouse, ui.jaguar_size, config.jaguar_color)
         render_highlight_around_circle(
             mouse,
             ui.jaguar_size,
@@ -575,28 +585,30 @@ render_last_move :: proc() {
 
     color := config.last_move_color
     if over := find_jump(last_move[0], last_move[1]); over >= 0 {
-        rl.DrawLineEx(start, vertices[over], 4, color)
-        rl.DrawLineEx(end,   vertices[over], 4, color)
+        draw_line(start, vertices[over], 4, color)
+        draw_line(end,   vertices[over], 4, color)
     } else {
-        rl.DrawLineEx(start, end, 4, color)
+        draw_line(start, end, 4, color)
     }
 
-    rl.DrawCircleV(start, ui.vertex_size, color)
+    draw_circle(start, ui.vertex_size, color)
     if is_jaguar_move {
-        rl.DrawRing(end, ui.jaguar_size, ui.jaguar_size + border * 1.2,
-        0, 360, 0, color)
+        draw_ring(end, ui.jaguar_size, ui.jaguar_size + border * 1.2, color)
     } else if last_dog_move != {-1, -1} {
-        rect := rl.Rectangle {
+        pos := Vec2 {
             end.x - ui.dog_size/2 - border,
             end.y - ui.dog_size/2 - border,
-            ui.dog_size + border* 2, ui.dog_size + border* 2,
         }
-        rl.DrawRectangleLinesEx(rect, border * 1.3, color)
+        size := Vec2 {
+            ui.dog_size + border* 2,
+            ui.dog_size + border* 2
+        }
+        draw_rect_lines(pos, size, border * 1.3, color)
     }
 }
 
 render_cpu_options :: proc() {
-    rl.ClearBackground(config.bg_color)
+    clear_background(config.bg_color)
     render_button(.CPU_Button,    "Voltar")
     render_button(.Jaguar_Button, "Humano" if players[0] == .Human else "Computador")
     render_button(.Dog_Button,    "Humano" if players[1] == .Human else "Computador")
@@ -617,7 +629,7 @@ render_cpu_options :: proc() {
 }
 
 render_rules :: proc() {
-    rl.ClearBackground(config.bg_color)
+    clear_background(config.bg_color)
 
     rules_text := []cstring {
     "2 jogadores jogam em turnos: ",
@@ -653,12 +665,12 @@ render_rules :: proc() {
         case 1:
             color := config.jaguar_color
             padding := 0.2 * ui.unit
-            mesg_size := rl.MeasureTextEx(ui.assets.font, "um com a Onça:", font_size, 0)
-            pos := rl.Vector2 {
+            mesg_size := measure_text(ui.assets.font, "um com a Onça:", font_size)
+            pos := Vec2 {
                 w + mesg_size.x + ui.jaguar_size + padding,
                 h + mesg_size.y + ui.jaguar_size * 0.5
             }
-            rl.DrawCircleV(pos, ui.jaguar_size, color)
+            draw_circle(pos, ui.jaguar_size, color)
             render_highlight_around_circle(
                 pos,
                 ui.jaguar_size,
@@ -669,17 +681,16 @@ render_rules :: proc() {
         case 3:
             color    := config.dog_color
             padding := 0.15 * ui.unit
-            mesg_size := rl.MeasureTextEx(ui.assets.font, "o outro com os Cachorros", font_size, 0)
-            rect := rl.Rectangle {
+            mesg_size := measure_text(ui.assets.font, "o outro com os Cachorros", font_size)
+            pos := Vec2 {
                 w + mesg_size.x + ui.dog_size + padding,
                 h + mesg_size.y,
-                ui.dog_size,
-                ui.dog_size,
             }
-            rl.DrawRectangleRec(rect, color)
-            render_highlight_around_rect(rect, config.line_size, config.turn_color)
+            draw_rect(pos, ui.dog_size, color)
+            render_highlight_around_rect({{pos.x,pos.y},{ui.dog_size,ui.dog_size}}, config.line_size, config.turn_color)
         }
-        rl.DrawTextEx(ui.assets.font, line, rl.Vector2{w, h}, font_size, 1, config.rules_color)
+        // @FIXME: this draw_text used to have a padding of 1
+        draw_text(line, Vec2{w, h}, font_size, config.rules_color, ui.assets.font)
         h += font_size * 0.75
     }
 
@@ -704,11 +715,11 @@ render_status :: proc () {
 
     pos := ui.elem[.Turn_Mesg].pos
     font_size := ui.unit * config.status_font_size
-    mesg1_size := rl.MeasureTextEx(ui.assets.font, mesg1, font_size, 0)
-    mesg2_size := rl.MeasureTextEx(ui.assets.font, mesg2, font_size, 0)
+    mesg1_size := measure_text(ui.assets.font, mesg1, font_size)
+    mesg2_size := measure_text(ui.assets.font, mesg2, font_size)
     pos.x -= (mesg1_size.x + mesg2_size.x) * 0.5
-    rl.DrawTextEx(ui.assets.font, mesg1, pos, font_size, 0, color)
-    rl.DrawTextEx(ui.assets.font, mesg2, pos + {mesg1_size.x, 0}, font_size, 0, color2)
+    draw_text(mesg1, pos, font_size, color, ui.assets.font)
+    draw_text(mesg2, pos + {mesg1_size.x, 0}, font_size, color2, ui.assets.font)
 }
 
 // ----------------------------------------------------------------------------
@@ -739,7 +750,7 @@ UI_Kind :: enum {
 
 UI_Elem :: struct {
     parent: UI_Kind,
-    pos, size, offset: rl.Vector2,
+    pos, size, offset: Vec2,
     slider: bool,
 }
 
@@ -747,7 +758,7 @@ UI_Flags :: enum { CPU, Dogs_Won, Mute_BGM, Render_Rules }
 
 ui: struct {
     unit, vertex_size, jaguar_size, dog_size: f32,
-    screen:       rl.Vector2,
+    screen:       Vec2,
     flags:        bit_set[UI_Flags],
     elem:         [UI_Kind]UI_Elem,
     value:        [UI_Kind]f32,
@@ -756,9 +767,9 @@ ui: struct {
     using assets: Assets,
 }
 
-vertices:  [NUM_VERTS]rl.Vector2
+vertices:  [NUM_VERTS]Vec2
 
-vert_grid: [NUM_VERTS]rl.Vector2
+vert_grid: [NUM_VERTS]Vec2
 build_vert_grid :: proc() {
     n := 0
     for row in 0..<5 {
@@ -773,9 +784,9 @@ build_vert_grid :: proc() {
 
 
 layout_ui :: proc() {
-    ui.screen = rl.Vector2{
-        cast(f32) rl.GetScreenWidth(),
-        cast(f32) rl.GetScreenHeight(),
+    ui.screen = Vec2{
+        cast(f32) screen_width(),
+        cast(f32) screen_height(),
     }
     scale := config.scale * 0.01
     ui.unit = min(ui.screen.x * scale / 4, ui.screen.y * scale / 6)
@@ -785,7 +796,7 @@ layout_ui :: proc() {
     ui.jaguar_size = config.jaguar_size * u
     ui.dog_size    = config.dog_size * u
 
-    board_size := rl.Vector2{4*u, 6*u}
+    board_size := Vec2{4*u, 6*u}
     padding := config.status_font_size * 2.5 * u
     turn_y := ui.screen.y * 0.5 - board_size.y * 0.5 - padding * 0.7
 
@@ -852,7 +863,7 @@ minimax :: proc(g: Game, depth: i8, hist: ^[dynamic]Game, alpha := f32(-INF), be
     best_value: f32 = -INF if maximizing else INF
     best_move = moves[0]
 
-    distance_between_points :: proc(a, b: rl.Vector2) -> f32 {
+    distance_between_points :: proc(a, b: Vec2) -> f32 {
         return math.sqrt(math.pow2_f32(int(b.x - a.x)) + math.pow2_f32(int(b.y - a.y)))
     }
 
@@ -963,10 +974,10 @@ evaluate_position :: proc(g: Game) -> (evaluation: f32) {
 // Assets System
 // ----------------------------------------------------------------------------
 Assets :: struct {
-    sfx_move:    rl.Sound,
-    sfx_capture: rl.Sound,
-    bgm:         rl.Music,
-    font:        rl.Font,
+    sfx_move:    Sound,
+    sfx_capture: Sound,
+    bgm:         Music,
+    font:        Font,
 }
 
 move_bytes    :: #load("move.wav")
@@ -976,25 +987,15 @@ font_bytes    :: #load("Black Animal.ttf")
 
 init_assets :: proc() {
     // SFX
-    load_sound_from_memory :: proc(sfx: ^rl.Sound, bytes: []u8) {
-        wave := rl.LoadWaveFromMemory(".wav", rawptr(raw_data(bytes)), cast(i32) len(bytes))
-        sfx^  = rl.LoadSoundFromWave(wave)
-        rl.UnloadWave(wave)
-    }
-    load_sound_from_memory(&ui.assets.sfx_move,    move_bytes)
-    load_sound_from_memory(&ui.assets.sfx_capture, capture_bytes)
+    ui.assets.sfx_move    = load_sound(move_bytes)
+    ui.assets.sfx_capture = load_sound(capture_bytes)
 
     // BGM
-    ui.assets.bgm = rl.LoadMusicStreamFromMemory(".wav", rawptr(raw_data(bgm_bytes)), cast(i32) len(bgm_bytes))
+    ui.assets.bgm = load_music(bgm_bytes)
 
     // Font
-    codepoint_count: i32 = 0
-    codepoints := rl.LoadCodepoints(
-        " !\"#$%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZÃÇ[\\]^_`abcdefghijklmnopqrstuvwxyzçéáíóúõ{|}~",
-        &codepoint_count
-    )
-    ui.assets.font = rl.LoadFontFromMemory(".ttf", rawptr(raw_data(font_bytes)), cast(i32) len(font_bytes), 64, codepoints, codepoint_count)
-    rl.UnloadCodepoints(codepoints)
+    glyphs := " !\"#$%&'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZÃÇ[\\]^_`abcdefghijklmnopqrstuvwxyzçéáíóúõ{|}~"
+    ui.assets.font = load_font(font_bytes, 64, glyphs)
 }
 
 // ----------------------------------------------------------------------------
@@ -1025,19 +1026,19 @@ Config :: struct {
     jaguar_player:             Player_Kind `default:"Human"`,
     dog_player:                Player_Kind `default:"Human"`,
 
-    bg_color:                  rl.Color `default:"0x120702ff"`,
-    fg_color:                  rl.Color `default:"0xd0a01eff"`,
-    button_bg_color:           rl.Color `default:"0x120702ff"`,
-    button_fg_color:           rl.Color `default:"0xd0a01eff"`,
-    dog_color:                 rl.Color `default:"0x473d2fff"`,
-    jaguar_color:              rl.Color `default:"0xf2cf46ff"`,
-    highlight_color:           rl.Color `default:"0x1a71eaff"`,
-    turn_color:                rl.Color `default:"0x931d00ff"`,
-    last_move_color:           rl.Color `default:"0x227232ff"`,
-    score_color:               rl.Color `default:"0xffffaaff"`,
-    rules_color:               rl.Color `default:"0xffffaaff"`,
-    vertex_color:              rl.Color `default:"0xffffaaff"`,
-    dim_color:                 rl.Color `default:"0x000000ff"`,
+    bg_color:                  Color `default:"0x120702ff"`,
+    fg_color:                  Color `default:"0xd0a01eff"`,
+    button_bg_color:           Color `default:"0x120702ff"`,
+    button_fg_color:           Color `default:"0xd0a01eff"`,
+    dog_color:                 Color `default:"0x473d2fff"`,
+    jaguar_color:              Color `default:"0xf2cf46ff"`,
+    highlight_color:           Color `default:"0x1a71eaff"`,
+    turn_color:                Color `default:"0x931d00ff"`,
+    last_move_color:           Color `default:"0x227232ff"`,
+    score_color:               Color `default:"0xffffaaff"`,
+    rules_color:               Color `default:"0xffffaaff"`,
+    vertex_color:              Color `default:"0xffffaaff"`,
+    dim_color:                 Color `default:"0x000000ff"`,
 
     ai_sleep:                  int `default:"700"`,
     minimax_depth:             int `default:"2"`,
@@ -1048,6 +1049,7 @@ Config :: struct {
     dogs_nearby_weight:        f32 `default:"6.0"`,
 }
 
+// @Refactor: init_configs and set_configs are not needed on wasm
 init_configs :: proc() {
     for field in reflect.struct_fields_zipped(Config) {
         if v, ok := reflect.struct_tag_lookup(field.tag, "default"); ok {
@@ -1070,10 +1072,10 @@ set_config :: proc(name, value: string) {
 
     switch field.type.id {
 
-    case rl.Color, int:
+    case Color, int:
         if v, ok := strconv.parse_int(value); ok {
             if field.type.id == int { (^int)(dst)^ = v }
-            else { (^rl.Color)(dst)^ = rl.GetColor(u32(v)) }
+            else { (^Color)(dst)^ = get_color(u32(v)) }
         } else { fmt.printf("Config Error: Bad type in config %q. Must be a numeric value.\n", name) }
 
     case f32:
@@ -1091,58 +1093,52 @@ set_config :: proc(name, value: string) {
     }
 }
 
-update_configs :: proc() {
-    @static frame: int
-    frame += 1
-    if frame % 15 != 1 do return
+// ----------------------------------------------------------------------------
+// Collisions
+// ----------------------------------------------------------------------------
+collision_point_rect :: proc(p, pos, size: Vec2) -> bool {
+	return p.x > pos.x && p.x < pos.x + size.x &&
+	       p.y > pos.y && p.y < pos.y + size.y
+}
 
-    stats, err := os.stat(CONFIG_PATH, context.temp_allocator)
-    if err != nil {
-        fmt.printf("File Error: %q: %v\n", CONFIG_PATH, err)
-        return
+collision_point_circle :: proc(p, c: Vec2, radius: f32) -> bool {
+	d := p - c
+	return radius >= math.sqrt_f32(d.x*d.x + d.y*d.y)
+}
+
+collision_circles :: proc(c1: Vec2, r1: f32, c2: Vec2, r2: f32) -> bool {
+	d := c1 - c2
+	return r1 + r2 >= math.sqrt_f32(d.x*d.x + d.y*d.y)
+}
+
+collision_rect_circle :: proc(pos, size, c: Vec2, radius: f32) -> bool {
+	closest := Vec2{
+		clamp(c.x, pos.x, pos.x + size.x),
+		clamp(c.y, pos.y, pos.y + size.y),
+	}
+	return collision_point_circle(closest, c, radius)
+}
+
+lerp :: proc (a,b: $T, n: f32) -> T {
+    return T(f32(a)*(1-n) + f32(b)*n)
+}
+
+color_lerp :: proc(a, b: Color, n: f32) -> Color {
+    n := clamp(n, 0, 1)
+    return Color {
+        lerp(a.r, b.r, n),
+        lerp(a.g, b.g, n),
+        lerp(a.b, b.b, n),
+        lerp(a.a, b.a, n),
     }
+}
 
-    @static last_modification: time.Time
-    if stats.modification_time != last_modification {
-        last_modification = stats.modification_time
-
-        buf, err := os.read_entire_file_from_path(CONFIG_PATH, context.temp_allocator)
-        if err != nil {
-            fmt.printf("File Error: %q: %v\n", CONFIG_PATH, err)
-            return
-        }
-
-        text := string(buf)
-
-        for line in strings.split_lines_iterator(&text) {
-            without_comment := strings.truncate_to_rune(line, '#')
-            fields := strings.fields(without_comment, context.temp_allocator)
-            if len(fields) == 0 do continue
-            if len(fields) != 2 {
-                fmt.printf("Config Error: Configs should have 2 values separated by spaces: a name and a number.\n")
-                fmt.printf("              Found %v: ", len(fields))
-                for field in fields do fmt.printf("%v ", field)
-                fmt.println()
-                continue
-            }
-
-            key, value := fields[0], fields[1]
-            set_config(key, value)
-        }
-
-        ui.value[.BGM_Slider] = config.bgm_volume * 0.01
-        ui.value[.SFX_Slider] = config.sfx_volume * 0.01
-        ui.value[.AI_Slider]  = clamp(f32(config.ai_sleep) / 2000, 0.0, 1.0)
-        ui.depth = cast(i8) clamp(config.minimax_depth, 0, CPU_MAX_DEPTH)
-
-        rl.SetMusicVolume(ui.assets.bgm,         clamp(ui.value[.BGM_Slider], 0.0, 1.0))
-        rl.SetSoundVolume(ui.assets.sfx_capture, clamp(ui.value[.SFX_Slider], 0.0, 1.0))
-        rl.SetSoundVolume(ui.assets.sfx_move,    clamp(ui.value[.SFX_Slider], 0.0, 1.0))
-
-        players[0] = config.jaguar_player
-        players[1] = config.dog_player
-
-        fmt.printf("INFO: Configs updated from %q\n", CONFIG_PATH)
+get_color :: proc(c: u32) -> Color {
+    return Color {
+        u8((c & 0xff000000) >> 24),
+        u8((c & 0x00ff0000) >> 16),
+        u8((c & 0x0000ff00) >>  8),
+        u8( c & 0x000000ff),
     }
 }
 
@@ -1159,7 +1155,6 @@ import "core:math"
 import "core:slice"
 import "core:thread"
 import "core:math/rand"
-import rl "vendor:raylib"
 
 // ----------------------------------------------------------------------------
 // @TODO
@@ -1182,7 +1177,7 @@ import rl "vendor:raylib"
 
 @BUGS:
 [ ] Defaults not working with empty config file (on windows)
-[ ] 
+[ ]
 
 @REFACTOR:
 [ ] render_highlight_around does not seem useful
