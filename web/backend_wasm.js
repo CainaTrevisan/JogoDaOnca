@@ -71,14 +71,9 @@ const imports = {
     },
 
     js_draw_rect_lines: (x, y, w, h, t, r, g, b, a) => {
-      // ctx.beginPath();
-      // ctx.lineWidth = thickness;
-      // ctx.strokeStyle = color_hex(r, g, b, a);
-      // ctx.rect(x, y, w, h);
-      // ctx.stroke();
       ctx.lineWidth = t;
       ctx.strokeStyle = color_hex(r, g, b, a);
-      ctx.strokeRect(x + t/2, y + t/2, w-t, h-t);
+      ctx.strokeRect(x + (t/2) + 1, y + (t/2)+1, w-t-1.5, h-t-1.5);
     },
 
     js_draw_triangle: (ax, ay, bx, by, cx, cy, r, g, b, a) => {
@@ -188,15 +183,14 @@ const imports = {
     },
 
     screen_width: () => {
-      return  ctx.canvas.getBoundingClientRect().width;
+      return ctx.canvas.getBoundingClientRect().width;
     },
 
     screen_height: () => {
-      return  ctx.canvas.getBoundingClientRect().height;
+      return ctx.canvas.getBoundingClientRect().height;
     },
 
     time_now: () => BigInt(Date.now()) * 1_000_000n,
-
 
     // Browsers need a user gesture before audio can start; the click listener handles it.
     js_play_music: () => {},
@@ -213,7 +207,7 @@ const imports = {
   },
 };
 
-WebAssembly.instantiateStreaming(fetch('adugo.wasm'), imports).
+WebAssembly.instantiateStreaming(fetch('./adugo.wasm'), imports).
   then(async (w) => {
     wasm = w;
     ctx = document.getElementById("adugo").getContext("2d");
@@ -228,31 +222,48 @@ WebAssembly.instantiateStreaming(fetch('adugo.wasm'), imports).
     }
 
     const canvas = ctx.canvas;
+
     canvas.addEventListener("pointermove", (event) => {
       const rect = canvas.getBoundingClientRect();
       mouse_x = (event.clientX - rect.left) * (canvas.width  / rect.width);
       mouse_y = (event.clientY - rect.top)  * (canvas.height / rect.height);
     });
+
     canvas.addEventListener("pointerdown",   (e) => {
       if (e.button === 0) {
         button_pressed = true;
         button_down = true;
       }
     });
+
     window.addEventListener("pointercancel", (e) => {
       if (e.button === 0) {
         button_down = false;
       }
     });
+
     window.addEventListener("pointerup",     (e) => {
       if (e.button === 0) {
         button_down = false;
       }
     });
+
     window.addEventListener("keydown", (event) => {
       last_key_pressed = event.key;
     });
 
+    function resizeCanvas() {
+      const size   = canvas.getBoundingClientRect();
+      const width  = Math.round(size.width);
+      const height = Math.round(size.height);
+
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+    new ResizeObserver(resizeCanvas).observe(canvas);
+    resizeCanvas();
 
     window.requestAnimationFrame(next);
   });

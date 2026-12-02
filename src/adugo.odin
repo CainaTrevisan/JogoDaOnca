@@ -1196,16 +1196,17 @@ import "core:reflect"
 [ ] Initial screen with player selection
 [ ] Implement images for the rules
 [ ] Animations that draw attention for game turn
+[ ] Game Status rect for viewing score and game order
 [ ] Implement Skip button after captures ???
 [ ] Change highlight color for piece that could be captured on a possible move
 [ ] animation for piece capture @VISUAL
 [ ] implement networking
 
 @BUGS:
-[ ] @TEST: Defaults not working with empty config file (on windows)
+[ ] @TEST(should be working now): Defaults not working with empty config file (on windows)
 [ ]
 
 @REFACTOR:
 [ ] render_highlight_around does not seem useful
-[ ] recompute rects, triangles, and lines for rendering the board only on resize
+[ ] @Check(I think I did this): recompute rects, triangles, and lines for rendering the board only on resize
 */
