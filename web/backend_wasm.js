@@ -52,7 +52,14 @@ function get_audio_context() {
 
 const imports = {
   "odin_env": {
-    write:      () => {},
+    write: (fd, ptr, len) => {
+      out[fd] += new TextDecoder().decode(new Uint8Array(mem(), ptr, len));
+      let i;
+      while ((i = out[fd].indexOf("\n")) >= 0) {
+        (fd === 2 ? console.error : console.log)(out[fd].slice(0, i));
+        out[fd] = out[fd].slice(i + 1);
+      }
+    },
     rand_bytes: () => {},
 
     init_window: (w, h) => {
@@ -190,17 +197,17 @@ const imports = {
       return ctx.canvas.getBoundingClientRect().height;
     },
 
-    time_now: () => BigInt(Date.now()) * 1_000_000n,
+    time_now: () => BigInt(Date.now()),
 
     // Browsers need a user gesture before audio can start; the click listener handles it.
     js_play_music: () => {},
 
-    js_mouse_x:       () => mouse_x,
-    js_mouse_y:       () => mouse_y,
+    js_mouse_x:    () => mouse_x,
+    js_mouse_y:    () => mouse_y,
     mouse_down:    () => button_down,
     mouse_up:      () => !button_down,
     mouse_pressed: () => button_pressed,
-    mute_pressed: () => {
+    mute_pressed:  () => {
       const pressed = last_key_pressed === "m";
       last_key_pressed = undefined;
     },

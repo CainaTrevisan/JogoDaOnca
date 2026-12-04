@@ -1171,6 +1171,10 @@ get_color :: proc(c: u32) -> Color {
     }
 }
 
+debug :: proc(var: $T, expr := #caller_expression(var)) {
+    fmt.printf("%v = %v\n", expr, var)
+}
+
 // ----------------------------------------------------------------------------
 // Dependencies
 // ----------------------------------------------------------------------------
@@ -1205,8 +1209,8 @@ import "core:reflect"
 [ ] implement networking
 
 @BUGS:
+[ ] Mute Key not working on web
 [ ] @TEST(should be working now): Defaults not working with empty config file (on windows)
-[ ]
 
 @REFACTOR:
 [ ] render_highlight_around does not seem useful
