@@ -1,4 +1,4 @@
-# [PLAY](https://cainatrevisan.github.io/JogoDaOnca/x)
+# [PLAY](https://cainatrevisan.github.io/JogoDaOnca/)
 
 # Jogo da Onça
 ![Adugo](assets/adugo.png)
