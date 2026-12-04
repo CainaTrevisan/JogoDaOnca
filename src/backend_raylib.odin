@@ -6,6 +6,7 @@ import "core:strings"
 import "core:os"
 import "core:fmt"
 import "core:time"
+import "core:thread"
 
 Font  :: rl.Font
 Music :: rl.Music
@@ -90,6 +91,11 @@ mouse_down     :: proc() -> bool   { return rl.IsMouseButtonDown(.LEFT) }
 mouse_up       :: proc() -> bool   { return rl.IsMouseButtonUp(.LEFT) }
 mouse_pressed  :: proc() -> bool   { return rl.IsMouseButtonPressed(.LEFT) }
 mute_pressed   :: proc() -> bool   { return rl.IsKeyPressed(.M) }
+
+ai_thread: ^thread.Thread
+ai_start  :: proc(job: ^AI_Job) { ai_thread = thread.create_and_start_with_data(job, ai_proc) }
+ai_finish :: proc()             { thread.destroy(ai_thread); ai_thread = nil; }
+ai_done   :: proc() -> bool     { return thread.is_done(ai_thread) }
 
 read_configs :: proc() -> (changed: bool) {
     @static frame: int

@@ -102,3 +102,7 @@ play_music     :: proc(_: Music) { js_play_music() }
 unload_music   :: proc(_: Music) {}
 update_music   :: proc(_: Music) {}
 mouse_position :: proc() -> [2]f32 { return {js_mouse_x(), js_mouse_y()} }
+
+ai_start  :: proc(job: ^AI_Job) { ai_proc(job) }
+ai_finish :: proc() {}
+ai_done   :: proc() -> bool { return true }

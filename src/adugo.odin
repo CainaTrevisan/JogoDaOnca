@@ -187,22 +187,25 @@ update :: proc() {
         if mouse_up() do drag_from = -1
         if game.score == 5 || dogs_won(game) do return
 
-        if ai_job.thread == nil {
-            ai_job.game    = game
-            ai_job.history = slice.clone_to_dynamic(history[:])
-            ai_job.depth   = clamp(ui.depth, 0, CPU_MAX_DEPTH)
-            ai_job.started = time.now()
-            ai_job.thread  = thread.create_and_start_with_data(&ai_job, ai_proc)
+        if !ai_job.running {
+            ai_job = {
+                running = true,
+                game    = game,
+                history = slice.clone_to_dynamic(history[:]),
+                depth   = clamp(ui.depth, 0, CPU_MAX_DEPTH),
+                started = time.now(),
+            }
+            ai_start(&ai_job)
         }
 
-        if !thread.is_done(ai_job.thread) ||
+        if !ai_done() ||
            time.since(ai_job.started) < time.Duration(ui.value[.AI_Slider] * 2000) * time.Millisecond {
                 return
         }
 
-        thread.destroy(ai_job.thread)
+        ai_finish()
         delete(ai_job.history)
-        ai_job.thread = nil
+        ai_job.running = false
         if ai_job.game != game do return
 
         new_game := play_move(game, ai_job.result)
@@ -847,7 +850,7 @@ layout_ui :: proc() {
 // ----------------------------------------------------------------------------
 
 AI_Job :: struct {
-    thread:  ^thread.Thread,  // nil = no job
+    running: bool,
     game:    Game,
     history: [dynamic]Game,
     depth:   i8,
@@ -1175,7 +1178,6 @@ import "core:fmt"
 import "core:time"
 import "core:math"
 import "core:slice"
-import "core:thread"
 import "base:runtime"
 import "core:math/rand"
 import "core:strconv"
